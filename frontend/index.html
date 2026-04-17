@@ -1,0 +1,769 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+<title>GateGuard — Student Access Control</title>
+<link rel="preconnect" href="https://fonts.googleapis.com"/>
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin/>
+<link href="https://fonts.googleapis.com/css2?family=Syne:wght@400;600;700;800&family=DM+Mono:wght@300;400;500&family=DM+Sans:wght@300;400;500&display=swap" rel="stylesheet"/>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/html5-qrcode/2.3.8/html5-qrcode.min.js"></script>
+<style>
+  :root {
+    --bg: #07090f;
+    --surface: #0d1117;
+    --card: #111620;
+    --border: #1e2740;
+    --accent: #00e5ff;
+    --accent2: #7c3aed;
+    --green: #00ff88;
+    --red: #ff3b5c;
+    --yellow: #ffcc00;
+    --text: #e8eaf2;
+    --muted: #5a6480;
+    --granted-bg: rgba(0,255,136,0.06);
+    --denied-bg: rgba(255,59,92,0.06);
+  }
+
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+  body {
+    font-family: 'DM Sans', sans-serif;
+    background: var(--bg);
+    color: var(--text);
+    min-height: 100vh;
+    overflow-x: hidden;
+  }
+
+  /* ── Grid noise overlay ── */
+  body::before {
+    content: '';
+    position: fixed; inset: 0; z-index: 0;
+    background-image:
+      radial-gradient(circle at 15% 20%, rgba(0,229,255,0.04) 0%, transparent 50%),
+      radial-gradient(circle at 85% 75%, rgba(124,58,237,0.05) 0%, transparent 50%);
+    pointer-events: none;
+  }
+
+  /* ── Layout ── */
+  .app { position: relative; z-index: 1; display: flex; flex-direction: column; min-height: 100vh; }
+
+  /* ── Nav ── */
+  nav {
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 18px 32px;
+    background: rgba(13,17,23,0.9);
+    border-bottom: 1px solid var(--border);
+    backdrop-filter: blur(12px);
+    position: sticky; top: 0; z-index: 100;
+  }
+  .logo {
+    font-family: 'Syne', sans-serif;
+    font-weight: 800; font-size: 1.3rem;
+    letter-spacing: -0.02em;
+    display: flex; align-items: center; gap: 10px;
+  }
+  .logo-icon {
+    width: 32px; height: 32px;
+    background: linear-gradient(135deg, var(--accent), var(--accent2));
+    border-radius: 8px;
+    display: flex; align-items: center; justify-content: center;
+    font-size: 16px;
+  }
+  .nav-tabs { display: flex; gap: 4px; }
+  .nav-tab {
+    padding: 8px 18px; border-radius: 8px; border: none;
+    background: transparent; color: var(--muted);
+    font-family: 'DM Sans', sans-serif; font-size: 0.9rem; font-weight: 500;
+    cursor: pointer; transition: all 0.2s;
+  }
+  .nav-tab:hover { color: var(--text); background: var(--border); }
+  .nav-tab.active { background: var(--accent2); color: #fff; }
+
+  /* ── Pages ── */
+  .page { display: none; padding: 32px; max-width: 1200px; margin: 0 auto; width: 100%; }
+  .page.active { display: block; }
+
+  /* ── Scanner Page ── */
+  .scanner-layout { display: grid; grid-template-columns: 1fr 1fr; gap: 32px; align-items: start; }
+  @media(max-width:768px) { .scanner-layout { grid-template-columns:1fr; } }
+
+  .scanner-card {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 20px;
+    overflow: hidden;
+  }
+  .scanner-header {
+    padding: 20px 24px;
+    border-bottom: 1px solid var(--border);
+    display: flex; align-items: center; gap: 12px;
+  }
+  .scanner-header h2 {
+    font-family: 'Syne', sans-serif;
+    font-size: 1.1rem; font-weight: 700;
+  }
+  .status-dot {
+    width: 8px; height: 8px; border-radius: 50%;
+    background: var(--muted);
+    margin-left: auto;
+  }
+  .status-dot.live { background: var(--green); box-shadow: 0 0 8px var(--green); animation: pulse 2s infinite; }
+
+  @keyframes pulse { 0%,100%{opacity:1} 50%{opacity:0.4} }
+
+  #reader {
+    width: 100%;
+    background: #000;
+    min-height: 280px;
+  }
+  #reader video { width: 100% !important; border-radius: 0 !important; }
+
+  .scanner-footer { padding: 20px 24px; }
+
+  .input-row {
+    display: flex; gap: 10px;
+    margin-bottom: 14px;
+  }
+  .scan-input {
+    flex: 1;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 12px 16px;
+    color: var(--text);
+    font-family: 'DM Mono', monospace;
+    font-size: 0.95rem;
+    outline: none;
+    transition: border-color 0.2s;
+  }
+  .scan-input:focus { border-color: var(--accent); }
+  .scan-input::placeholder { color: var(--muted); }
+
+  .btn {
+    padding: 12px 22px;
+    border-radius: 10px; border: none;
+    font-family: 'DM Sans', sans-serif; font-size: 0.9rem; font-weight: 600;
+    cursor: pointer; transition: all 0.18s;
+    white-space: nowrap;
+  }
+  .btn-primary {
+    background: linear-gradient(135deg, var(--accent), #0099bb);
+    color: #000;
+  }
+  .btn-primary:hover { transform: translateY(-1px); box-shadow: 0 6px 20px rgba(0,229,255,0.3); }
+  .btn-secondary {
+    background: var(--border); color: var(--text);
+  }
+  .btn-secondary:hover { background: #2a3050; }
+  .btn-danger {
+    background: rgba(255,59,92,0.15); color: var(--red); border: 1px solid rgba(255,59,92,0.3);
+  }
+  .btn-danger:hover { background: rgba(255,59,92,0.25); }
+  .btn-sm { padding: 7px 14px; font-size: 0.8rem; }
+
+  .camera-btn {
+    width: 100%;
+    padding: 14px;
+    background: linear-gradient(135deg, rgba(124,58,237,0.2), rgba(0,229,255,0.1));
+    border: 1px solid rgba(124,58,237,0.4);
+    border-radius: 12px;
+    color: var(--text);
+    font-family: 'DM Sans', sans-serif; font-size: 0.95rem; font-weight: 600;
+    cursor: pointer;
+    display: flex; align-items: center; justify-content: center; gap: 10px;
+    transition: all 0.2s;
+  }
+  .camera-btn:hover { background: linear-gradient(135deg, rgba(124,58,237,0.35), rgba(0,229,255,0.2)); transform: translateY(-1px); }
+
+  /* ── Result Card ── */
+  .result-panel { display: flex; flex-direction: column; gap: 20px; }
+
+  .result-card {
+    border-radius: 20px;
+    border: 2px solid var(--border);
+    overflow: hidden;
+    transition: all 0.4s;
+    min-height: 240px;
+    display: flex; flex-direction: column; align-items: center; justify-content: center;
+    background: var(--card);
+    text-align: center;
+    padding: 32px;
+  }
+  .result-card.granted {
+    border-color: var(--green);
+    background: var(--granted-bg);
+    box-shadow: 0 0 40px rgba(0,255,136,0.08);
+  }
+  .result-card.denied {
+    border-color: var(--red);
+    background: var(--denied-bg);
+    box-shadow: 0 0 40px rgba(255,59,92,0.08);
+  }
+  .result-card.idle { color: var(--muted); }
+
+  .result-badge {
+    font-family: 'Syne', sans-serif;
+    font-size: 0.75rem; font-weight: 700; letter-spacing: 0.12em;
+    padding: 6px 16px; border-radius: 100px;
+    margin-bottom: 16px;
+    text-transform: uppercase;
+  }
+  .granted .result-badge { background: rgba(0,255,136,0.15); color: var(--green); }
+  .denied .result-badge { background: rgba(255,59,92,0.15); color: var(--red); }
+
+  .result-icon { font-size: 3.5rem; margin-bottom: 12px; }
+
+  .result-name {
+    font-family: 'Syne', sans-serif;
+    font-size: 1.6rem; font-weight: 800;
+    margin-bottom: 4px;
+  }
+  .result-course {
+    font-size: 0.9rem; color: var(--muted);
+    margin-bottom: 4px;
+  }
+  .result-id {
+    font-family: 'DM Mono', monospace;
+    font-size: 0.8rem; color: var(--accent);
+    letter-spacing: 0.08em;
+  }
+  .result-message {
+    font-size: 0.9rem; color: var(--muted);
+    margin-top: 12px;
+  }
+  .result-year {
+    display: inline-block;
+    margin-top: 8px;
+    padding: 4px 12px;
+    background: rgba(0,229,255,0.1);
+    border-radius: 100px;
+    font-size: 0.75rem; color: var(--accent);
+    font-family: 'DM Mono', monospace;
+  }
+
+  .idle-icon { font-size: 3rem; margin-bottom: 12px; }
+
+  /* ── Recent Scans ── */
+  .recent-card {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 16px;
+    overflow: hidden;
+  }
+  .recent-header {
+    padding: 16px 20px;
+    border-bottom: 1px solid var(--border);
+    font-family: 'Syne', sans-serif;
+    font-size: 0.9rem; font-weight: 700;
+    display: flex; align-items: center; justify-content: space-between;
+  }
+  .recent-list { max-height: 280px; overflow-y: auto; }
+  .recent-item {
+    display: flex; align-items: center; gap: 14px;
+    padding: 12px 20px;
+    border-bottom: 1px solid var(--border);
+    transition: background 0.15s;
+    font-size: 0.85rem;
+  }
+  .recent-item:last-child { border-bottom: none; }
+  .recent-item:hover { background: rgba(255,255,255,0.02); }
+  .recent-dot { width: 8px; height: 8px; border-radius: 50%; flex-shrink: 0; }
+  .recent-dot.granted { background: var(--green); }
+  .recent-dot.denied { background: var(--red); }
+  .recent-name { flex: 1; color: var(--text); font-weight: 500; }
+  .recent-id { font-family: 'DM Mono', monospace; color: var(--muted); font-size: 0.78rem; }
+  .recent-time { color: var(--muted); font-size: 0.78rem; white-space: nowrap; }
+  .recent-badge {
+    font-size: 0.7rem; font-weight: 700;
+    padding: 3px 8px; border-radius: 100px;
+    letter-spacing: 0.06em; text-transform: uppercase;
+  }
+  .recent-badge.granted { background: rgba(0,255,136,0.12); color: var(--green); }
+  .recent-badge.denied { background: rgba(255,59,92,0.12); color: var(--red); }
+
+  /* ── Admin Page ── */
+  .page-header {
+    display: flex; align-items: center; justify-content: space-between;
+    margin-bottom: 28px;
+  }
+  .page-header h1 {
+    font-family: 'Syne', sans-serif;
+    font-size: 1.8rem; font-weight: 800;
+  }
+
+  .stats-grid {
+    display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
+    gap: 16px; margin-bottom: 32px;
+  }
+  .stat-card {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    padding: 20px;
+    transition: transform 0.2s;
+  }
+  .stat-card:hover { transform: translateY(-2px); }
+  .stat-label {
+    font-size: 0.78rem; color: var(--muted);
+    text-transform: uppercase; letter-spacing: 0.08em;
+    margin-bottom: 8px;
+  }
+  .stat-value {
+    font-family: 'Syne', sans-serif;
+    font-size: 2rem; font-weight: 800;
+  }
+  .stat-value.green { color: var(--green); }
+  .stat-value.red { color: var(--red); }
+  .stat-value.yellow { color: var(--yellow); }
+  .stat-value.accent { color: var(--accent); }
+
+  /* ── Tabs within admin ── */
+  .admin-tabs { display: flex; gap: 4px; margin-bottom: 24px; }
+  .admin-tab {
+    padding: 9px 20px; border-radius: 8px; border: none;
+    background: transparent; color: var(--muted);
+    font-family: 'DM Sans', sans-serif; font-size: 0.88rem; font-weight: 500;
+    cursor: pointer; transition: all 0.2s;
+  }
+  .admin-tab:hover { background: var(--border); color: var(--text); }
+  .admin-tab.active { background: var(--surface); color: var(--text); border: 1px solid var(--border); }
+
+  .admin-section { display: none; }
+  .admin-section.active { display: block; }
+
+  /* ── Table ── */
+  .table-wrap {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 16px;
+    overflow: hidden;
+  }
+  .table-toolbar {
+    padding: 16px 20px;
+    border-bottom: 1px solid var(--border);
+    display: flex; gap: 12px; align-items: center; flex-wrap: wrap;
+  }
+  .search-input {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 9px 14px;
+    color: var(--text);
+    font-family: 'DM Sans', sans-serif; font-size: 0.88rem;
+    outline: none; flex: 1; min-width: 180px;
+    transition: border-color 0.2s;
+  }
+  .search-input:focus { border-color: var(--accent); }
+  .search-input::placeholder { color: var(--muted); }
+
+  select.search-input {
+    cursor: pointer;
+    max-width: 180px;
+    flex: unset;
+  }
+
+  table { width: 100%; border-collapse: collapse; }
+  thead tr { border-bottom: 1px solid var(--border); }
+  th {
+    padding: 12px 20px;
+    text-align: left;
+    font-size: 0.75rem; font-weight: 600;
+    color: var(--muted); text-transform: uppercase; letter-spacing: 0.08em;
+  }
+  td { padding: 14px 20px; font-size: 0.88rem; border-bottom: 1px solid rgba(30,39,64,0.5); }
+  tr:last-child td { border-bottom: none; }
+  tbody tr:hover { background: rgba(255,255,255,0.015); }
+
+  .status-badge {
+    display: inline-block;
+    padding: 4px 10px; border-radius: 100px;
+    font-size: 0.72rem; font-weight: 600;
+    text-transform: uppercase; letter-spacing: 0.06em;
+  }
+  .status-badge.active { background: rgba(0,255,136,0.12); color: var(--green); }
+  .status-badge.suspended { background: rgba(255,204,0,0.12); color: var(--yellow); }
+  .status-badge.expired { background: rgba(255,59,92,0.12); color: var(--red); }
+
+  .action-btns { display: flex; gap: 8px; }
+
+  /* ── Modal ── */
+  .modal-overlay {
+    position: fixed; inset: 0; z-index: 200;
+    background: rgba(0,0,0,0.75);
+    backdrop-filter: blur(4px);
+    display: flex; align-items: center; justify-content: center;
+    opacity: 0; pointer-events: none; transition: opacity 0.2s;
+  }
+  .modal-overlay.open { opacity: 1; pointer-events: all; }
+  .modal {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 20px;
+    width: 480px; max-width: 95vw;
+    padding: 32px;
+    transform: translateY(20px); transition: transform 0.2s;
+  }
+  .modal-overlay.open .modal { transform: translateY(0); }
+  .modal h3 {
+    font-family: 'Syne', sans-serif;
+    font-size: 1.2rem; font-weight: 800;
+    margin-bottom: 24px;
+  }
+  .form-group { margin-bottom: 16px; }
+  .form-label { font-size: 0.8rem; color: var(--muted); margin-bottom: 6px; display: block; font-weight: 500; }
+  .form-input {
+    width: 100%;
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 11px 14px;
+    color: var(--text);
+    font-family: 'DM Sans', sans-serif; font-size: 0.9rem;
+    outline: none; transition: border-color 0.2s;
+  }
+  .form-input:focus { border-color: var(--accent); }
+  select.form-input { cursor: pointer; }
+  .form-row { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  .modal-footer { display: flex; gap: 10px; justify-content: flex-end; margin-top: 24px; }
+
+  /* ── Toast ── */
+  .toast-container {
+    position: fixed; bottom: 28px; right: 28px; z-index: 300;
+    display: flex; flex-direction: column; gap: 10px;
+  }
+  .toast {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 14px 20px;
+    font-size: 0.88rem;
+    display: flex; align-items: center; gap: 10px;
+    animation: slideIn 0.2s ease;
+    box-shadow: 0 8px 32px rgba(0,0,0,0.4);
+    min-width: 260px;
+  }
+  .toast.success { border-color: var(--green); }
+  .toast.error { border-color: var(--red); }
+  @keyframes slideIn { from{transform:translateX(100%);opacity:0} to{transform:none;opacity:1} }
+
+  /* ── QR Badge generator ── */
+  .qr-badge-card {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 16px;
+    padding: 24px;
+    margin-top: 24px;
+  }
+  .qr-badge-card h3 {
+    font-family: 'Syne', sans-serif;
+    font-size: 1rem; font-weight: 700;
+    margin-bottom: 16px;
+  }
+  .qr-preview {
+    display: flex; gap: 20px; align-items: center; flex-wrap: wrap;
+  }
+  #qrCanvas { border-radius: 8px; background: #fff; padding: 8px; }
+
+  /* ── Logs page ── */
+  .filters-row {
+    display: flex; gap: 12px; flex-wrap: wrap; margin-bottom: 20px;
+  }
+
+  /* ── Scrollbar ── */
+  ::-webkit-scrollbar { width: 6px; height: 6px; }
+  ::-webkit-scrollbar-track { background: transparent; }
+  ::-webkit-scrollbar-thumb { background: var(--border); border-radius: 3px; }
+
+  /* ── Responsive ── */
+  @media(max-width:600px) {
+    nav { padding: 14px 16px; }
+    .page { padding: 16px; }
+    .page-header { flex-direction: column; gap: 12px; align-items: flex-start; }
+    .stats-grid { grid-template-columns: 1fr 1fr; }
+    .form-row { grid-template-columns: 1fr; }
+    th:nth-child(3), td:nth-child(3) { display: none; }
+  }
+</style>
+</head>
+<body>
+<div class="app">
+
+<!-- NAV -->
+<nav>
+  <div class="logo">
+    <div class="logo-icon">🛡</div>
+    GateGuard
+  </div>
+  <div class="nav-tabs">
+    <button class="nav-tab active" onclick="showPage('scanner')">Scanner</button>
+    <button class="nav-tab" onclick="showPage('admin')">Admin</button>
+    <button class="nav-tab" id="logoutBtn" onclick="adminLogout()" style="display:none;color:var(--red)">Logout</button>
+  </div>
+</nav>
+
+<!-- ═══════════════ LOGIN OVERLAY ═══════════════ -->
+<div id="loginOverlay" style="display:none;position:fixed;inset:0;z-index:999;background:rgba(7,9,15,0.92);backdrop-filter:blur(8px);display:flex;align-items:center;justify-content:center;">
+  <div style="background:var(--card);border:1px solid var(--border);border-radius:20px;padding:40px 36px;width:100%;max-width:360px;box-shadow:0 24px 60px rgba(0,0,0,0.5);">
+    <div style="display:flex;align-items:center;gap:12px;margin-bottom:28px;">
+      <div style="width:40px;height:40px;background:linear-gradient(135deg,var(--accent),var(--accent2));border-radius:10px;display:flex;align-items:center;justify-content:center;font-size:20px;">🔐</div>
+      <div>
+        <div style="font-family:'Syne',sans-serif;font-weight:700;font-size:1.1rem;">Admin Login</div>
+        <div style="font-size:0.8rem;color:var(--muted);">GateGuard secure area</div>
+      </div>
+    </div>
+    <div style="margin-bottom:16px;">
+      <label style="display:block;font-size:0.8rem;color:var(--muted);margin-bottom:6px;font-weight:500;">Username</label>
+      <input id="loginUser" type="text" autocomplete="username"
+        style="width:100%;padding:10px 14px;background:var(--surface);border:1px solid var(--border);border-radius:10px;color:var(--text);font-size:0.95rem;outline:none;"
+        placeholder="admin" />
+    </div>
+    <div style="margin-bottom:20px;">
+      <label style="display:block;font-size:0.8rem;color:var(--muted);margin-bottom:6px;font-weight:500;">Password</label>
+      <input id="loginPass" type="password" autocomplete="current-password"
+        style="width:100%;padding:10px 14px;background:var(--surface);border:1px solid var(--border);border-radius:10px;color:var(--text);font-size:0.95rem;outline:none;"
+        placeholder="••••••••" />
+    </div>
+    <div id="loginError" style="color:var(--red);font-size:0.82rem;margin-bottom:12px;min-height:18px;"></div>
+    <button onclick="adminLogin()"
+      style="width:100%;padding:12px;background:linear-gradient(135deg,var(--accent2),#5b21b6);border:none;border-radius:10px;color:#fff;font-family:'DM Sans',sans-serif;font-weight:600;font-size:0.95rem;cursor:pointer;letter-spacing:0.01em;">
+      Sign In
+    </button>
+  </div>
+</div>
+
+<!-- ═══════════════ SCANNER PAGE ═══════════════ -->
+<div class="page active" id="page-scanner">
+  <div class="scanner-layout">
+
+    <!-- Left: Camera + Input -->
+    <div>
+      <div class="scanner-card">
+        <div class="scanner-header">
+          <span style="font-size:1.1rem">📷</span>
+          <h2>QR Scanner</h2>
+          <div class="status-dot" id="camDot"></div>
+        </div>
+        <div id="reader"></div>
+        <div class="scanner-footer">
+          <div class="input-row">
+            <input type="text" id="studentInput" class="scan-input"
+              placeholder="Or type Student ID (e.g. STU001)"
+              onkeydown="if(event.key==='Enter') verifyStudent()"/>
+            <button class="btn btn-primary" onclick="verifyStudent()">Verify</button>
+          </div>
+          <button class="camera-btn" id="cameraBtn" onclick="toggleCamera()">
+            <span>📷</span> Start Camera
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Right: Result + Recent -->
+    <div class="result-panel">
+      <div class="result-card idle" id="resultCard">
+        <div class="idle-icon">🔲</div>
+        <div style="font-family:'Syne',sans-serif;font-size:1.1rem;font-weight:700;margin-bottom:6px">Awaiting Scan</div>
+        <div style="font-size:0.85rem;color:var(--muted)">Scan a QR code or enter a Student ID</div>
+      </div>
+
+      <div class="recent-card">
+        <div class="recent-header">
+          <span>Recent Scans</span>
+          <span id="scanCount" style="font-family:'DM Mono',monospace;font-size:0.8rem;color:var(--muted)">0 today</span>
+        </div>
+        <div class="recent-list" id="recentList">
+          <div style="padding:24px;text-align:center;color:var(--muted);font-size:0.85rem">No scans yet</div>
+        </div>
+      </div>
+    </div>
+
+  </div>
+</div>
+
+<!-- ═══════════════ ADMIN PAGE ═══════════════ -->
+<div class="page" id="page-admin">
+  <div class="page-header">
+    <h1>Admin Dashboard</h1>
+    <button class="btn btn-primary" onclick="openModal()">+ Add Student</button>
+  </div>
+
+  <!-- Stats -->
+  <div class="stats-grid">
+    <div class="stat-card">
+      <div class="stat-label">Total Students</div>
+      <div class="stat-value accent" id="statTotal">—</div>
+    </div>
+    <div class="stat-card">
+      <div class="stat-label">Active</div>
+      <div class="stat-value green" id="statActive">—</div>
+    </div>
+    <div class="stat-card">
+      <div class="stat-label">Suspended</div>
+      <div class="stat-value yellow" id="statSuspended">—</div>
+    </div>
+    <div class="stat-card">
+      <div class="stat-label">Expired</div>
+      <div class="stat-value red" id="statExpired">—</div>
+    </div>
+    <div class="stat-card">
+      <div class="stat-label">Scans Today</div>
+      <div class="stat-value accent" id="statToday">—</div>
+    </div>
+    <div class="stat-card">
+      <div class="stat-label">Granted Today</div>
+      <div class="stat-value green" id="statGranted">—</div>
+    </div>
+  </div>
+
+  <!-- Admin Tabs -->
+  <div class="admin-tabs">
+    <button class="admin-tab active" onclick="showAdminTab('students')">Students</button>
+    <button class="admin-tab" onclick="showAdminTab('logs')">Entry Logs</button>
+    <button class="admin-tab" onclick="showAdminTab('qrgen')">QR Generator</button>
+  </div>
+
+  <!-- Students Section -->
+  <div class="admin-section active" id="sec-students">
+    <div class="table-wrap">
+      <div class="table-toolbar">
+        <input type="text" class="search-input" placeholder="Search students…" oninput="filterStudents(this.value)" id="stuSearch"/>
+        <select class="search-input" onchange="filterStudents(document.getElementById('stuSearch').value)" id="stuStatus">
+          <option value="">All Status</option>
+          <option value="active">Active</option>
+          <option value="suspended">Suspended</option>
+          <option value="expired">Expired</option>
+        </select>
+      </div>
+      <div style="overflow-x:auto">
+        <table>
+          <thead>
+            <tr>
+              <th>Student #</th>
+              <th>Full Name</th>
+              <th>Course</th>
+              <th>Year</th>
+              <th>Status</th>
+              <th>Actions</th>
+            </tr>
+          </thead>
+          <tbody id="studentsTable"><tr><td colspan="6" style="text-align:center;color:var(--muted);padding:32px">Loading…</td></tr></tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+
+  <!-- Logs Section -->
+  <div class="admin-section" id="sec-logs">
+    <div class="filters-row">
+      <input type="date" class="search-input" id="logDate" style="max-width:180px" onchange="loadLogs()"/>
+      <select class="search-input" id="logGate" onchange="loadLogs()">
+        <option value="">All Gates</option>
+        <option value="MAIN">Main Gate</option>
+        <option value="SIDE">Side Gate</option>
+        <option value="BACK">Back Gate</option>
+      </select>
+      <button class="btn btn-secondary btn-sm" onclick="clearLogFilters()">Clear Filters</button>
+    </div>
+    <div class="table-wrap">
+      <div style="overflow-x:auto">
+        <table>
+          <thead>
+            <tr>
+              <th>Time</th>
+              <th>Student #</th>
+              <th>Gate</th>
+              <th>Result</th>
+              <th>Message</th>
+            </tr>
+          </thead>
+          <tbody id="logsTable"><tr><td colspan="5" style="text-align:center;color:var(--muted);padding:32px">Loading…</td></tr></tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+
+  <!-- QR Generator Section -->
+  <div class="admin-section" id="sec-qrgen">
+    <div class="qr-badge-card">
+      <h3>Generate Student QR Code</h3>
+      <div style="display:flex;gap:12px;flex-wrap:wrap;margin-bottom:20px">
+        <input type="text" class="search-input" id="qrStudentId" placeholder="Student ID (e.g. STU001)" style="max-width:240px"/>
+        <button class="btn btn-primary" onclick="generateQR()">Generate QR</button>
+      </div>
+      <div class="qr-preview" id="qrPreview" style="display:none">
+        <canvas id="qrCanvas"></canvas>
+        <div>
+          <div id="qrStudentName" style="font-family:'Syne',sans-serif;font-size:1.1rem;font-weight:700;margin-bottom:4px"></div>
+          <div id="qrStudentCourse" style="font-size:0.85rem;color:var(--muted);margin-bottom:12px"></div>
+          <button class="btn btn-secondary btn-sm" onclick="downloadQR()">⬇ Download PNG</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+</div>
+</div>
+
+<!-- ═══════ MODAL: Add/Edit Student ═══════ -->
+<div class="modal-overlay" id="modalOverlay" onclick="closeModalOutside(event)">
+  <div class="modal">
+    <h3 id="modalTitle">Add Student</h3>
+    <div class="form-row">
+      <div class="form-group">
+        <label class="form-label">Student Number *</label>
+        <input type="text" class="form-input" id="fStudentNum" placeholder="e.g. STU009"/>
+      </div>
+      <div class="form-group">
+        <label class="form-label">Status</label>
+        <select class="form-input" id="fStatus">
+          <option value="active">Active</option>
+          <option value="suspended">Suspended</option>
+          <option value="expired">Expired</option>
+        </select>
+      </div>
+    </div>
+    <div class="form-group">
+      <label class="form-label">Full Name *</label>
+      <input type="text" class="form-input" id="fFullName" placeholder="e.g. Jane Doe"/>
+    </div>
+    <div class="form-row">
+      <div class="form-group">
+        <label class="form-label">Course *</label>
+        <input type="text" class="form-input" id="fCourse" placeholder="e.g. BS Computer Science"/>
+      </div>
+      <div class="form-group">
+        <label class="form-label">Year Level</label>
+        <select class="form-input" id="fYear">
+          <option>1st Year</option>
+          <option>2nd Year</option>
+          <option>3rd Year</option>
+          <option>4th Year</option>
+          <option>5th Year</option>
+          <option>Graduate</option>
+        </select>
+      </div>
+    </div>
+    <div class="modal-footer">
+      <button class="btn btn-secondary" onclick="closeModal()">Cancel</button>
+      <button class="btn btn-primary" onclick="saveStudent()">Save</button>
+    </div>
+  </div>
+</div>
+
+<!-- Toast container -->
+<div class="toast-container" id="toastContainer"></div>
+
+<!-- QR lib -->
+<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+<script>
+    // ── Deployment config ──────────────────────────────────────────────
+    // Set this to your backend URL before deploying.
+    // Example: window.GATE_API_URL = "https://api.yourschool.edu";
+    // Leave empty to use default http://127.0.0.1:5000
+    window.GATE_API_URL = "";
+    // ──────────────────────────────────────────────────────────────────
+  </script>
+  <script src="script.js"></script>
+</body>
+</html>
